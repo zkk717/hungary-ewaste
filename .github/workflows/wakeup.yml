@@ -1,0 +1,48 @@
+name: Keep Streamlit App Awake
+
+on:
+  schedule:
+    # 每 6 小时运行一次（远小于 12 小时的休眠限制）
+    - cron: '0 */6 * * *'
+  workflow_dispatch: # 允许你随时在网页上手动点击测试
+
+jobs:
+  wake-up:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Playwright and Chromium
+        run: |
+          pip install playwright
+          playwright install chromium
+
+      - name: Open App and Establish WebSocket
+        run: |
+          python -c "
+          from playwright.sync_api import sync_playwright
+
+          url = 'https://hungary-ewaste-zhao.streamlit.app'
+
+          with sync_playwright() as p:
+              browser = p.chromium.launch(headless=True)
+              page = browser.new_page()
+              print('Opening...')
+              page.goto(url, wait_until='networkidle', timeout=60000)
+
+              # 如果应用已休眠，自动点击唤醒按钮
+              wakeup_btn = page.locator('button:has-text(\"Yes, get this app back up!\")')
+              if wakeup_btn.count() > 0:
+                  print('waking up the system....')
+                  wakeup_btn.click()
+                  page.wait_for_timeout(45000) # 等待容器启动与依赖加载
+              else:
+                  print('The application is in a wake state; the WebSocket connection is maintained for 15 seconds...')
+                  page.wait_for_timeout(15000)
+
+              browser.close()
+              print('finished！')
+          "
