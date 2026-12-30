@@ -2,9 +2,15 @@ name: Keep Streamlit App Awake
 
 on:
   schedule:
-    # 每 6 小时运行一次（远小于 12 小时的休眠限制）
+    # 每 6 小时运行一次（保持 Streamlit 网页不休眠）
     - cron: '0 */6 * * *'
-  workflow_dispatch: # 允许你随时在网页上手动点击测试
+    # 每月 1 号凌晨 0 点运行一次（刷新仓库活跃度，防止 60 天被 GitHub 暂停）
+    - cron: '0 0 1 * *'
+  workflow_dispatch: # 允许随时手动点击测试
+
+# 赋予工作流写入仓库的权限，用于自动提交保活记录
+permissions:
+  contents: write
 
 jobs:
   wake-up:
@@ -25,7 +31,7 @@ jobs:
           python -c "
           from playwright.sync_api import sync_playwright
 
-          url = 'https://hungary-ewaste-zhao.streamlit.app'
+          url = 'https://streamlit.app'
 
           with sync_playwright() as p:
               browser = p.chromium.launch(headless=True)
@@ -33,16 +39,30 @@ jobs:
               print('Opening...')
               page.goto(url, wait_until='networkidle', timeout=60000)
 
-              # 如果应用已休眠，自动点击唤醒按钮
               wakeup_btn = page.locator('button:has-text(\"Yes, get this app back up!\")')
               if wakeup_btn.count() > 0:
                   print('waking up the system....')
                   wakeup_btn.click()
-                  page.wait_for_timeout(45000) # 等待容器启动与依赖加载
+                  page.wait_for_timeout(45000)
               else:
                   print('The application is in a wake state; the WebSocket connection is maintained for 15 seconds...')
                   page.wait_for_timeout(15000)
 
               browser.close()
-              print('finished！')
+              print('finished!')
           "
+
+  keep-repo-active:
+    # 仅在每月 1 号定时触发，或手动点击测试时执行
+    if: github.event.schedule == '0 0 1 * *' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Create empty commit to prevent 60-day inactivity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git commit --allow-empty -m "chore: keep workflow active"
+          git push
